@@ -2,6 +2,7 @@
 
 Format: {model_id: {parameter_name: [min, max, "float" | "int"]}}
 
+Delay Time rows may include a fourth value, the stereo maximum.
 The file is optional. If any entry is invalid the whole catalog is rejected:
 a partly trusted catalog is worse than none.
 """
@@ -27,11 +28,19 @@ class Catalog:
     present: bool = False
     error: str | None = None
 
-    def find(self, model: Any, parameter: str) -> Entry | None:
+    stereo_max: dict[str, float] = field(default_factory=dict)
+
+    def find(self, model: Any, parameter: str, stereo: Any = None) -> Entry | None:
         """Exact, case-sensitive lookup. No aliases and no fuzzy matching."""
         if not isinstance(model, str):
             return None
-        return self.models.get(model, {}).get(parameter)
+        entry = self.models.get(model, {}).get(parameter)
+        if entry and parameter == "Time" and model in self.stereo_max:
+            low, mono_max, kind = entry
+            if stereo is not False:
+                high = self.stereo_max[model]
+                return low, high if stereo is True else min(high, mono_max), kind
+        return entry
 
     def describe(self) -> str:
         if self.error:
@@ -94,12 +103,20 @@ def parse_catalog(data: bytes) -> Catalog:
         if not isinstance(raw, dict):
             raise ValueError("the top level must be an object")
         models: dict[str, dict[str, Entry]] = {}
+        stereo_max = {}
         for model, parameters in raw.items():
             if not model or not isinstance(parameters, dict):
                 raise ValueError(f"model {model!r}: expected an object of parameters")
             for name in parameters:
                 if not name or name.startswith("@"):
                     raise ValueError(f"{model}: {name!r} is not a parameter name")
+            time = parameters.get("Time")
+            if isinstance(time, list) and len(time) == 4:
+                low, _, kind = _entry(model + ".Time", time[:3])
+                if kind != "float" or not _finite(time[3]) or time[3] <= low:
+                    raise ValueError(f"{model}.Time: invalid stereo maximum")
+                stereo_max[model] = time[3]
+                parameters["Time"] = time[:3]
             models[model] = {
                 name: _entry(f"{model}.{name}", value)
                 for name, value in parameters.items()
@@ -108,7 +125,7 @@ def parse_catalog(data: bytes) -> Catalog:
         return Catalog(present=True, error="JSON is nested too deeply")
     except ValueError as exc:  # includes JSON and UTF-8 errors
         return Catalog(present=True, error=str(exc))
-    return Catalog(models, present=True)
+    return Catalog(models, present=True, stereo_max=stereo_max)
 
 
 def load_catalog(path: Path = CATALOG_PATH) -> Catalog:

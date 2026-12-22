@@ -28,15 +28,27 @@ def build(raw):
         controls = {}
         for key, _, display, low, high, default, *extra in item["p"]:
             # A different stereo default does not change the valid range.
-            if any(set(row) - {"defs"} for row in extra) or display not in FLOAT | INTEGER:
-                continue  # skip stereo variants, enumerations and unknown display types
+            variant = extra[0] if extra else {}
+            stereo_time = (
+                key == "Time" and model.startswith("HD2_Delay")
+                and "maxs" in variant and display in FLOAT
+                and variant.get("dts", display) in FLOAT
+                and not set(variant) - {"defs", "dts", "maxs"}
+            )
+            if display not in FLOAT | INTEGER or (set(variant) - {"defs"} and not stereo_time):
+                continue
             kind = float if display in FLOAT else int
             if type(low) is not kind or type(high) is not kind or not low <= default <= high:
                 raise ValueError((model, key, low, default, high))
-            if extra and not low <= extra[0]["defs"] <= high:
+            stereo_max = variant.get("maxs", high)
+            if type(stereo_max) is not kind or stereo_max <= low:
+                raise ValueError((model, key, stereo_max))
+            if "defs" in variant and not low <= variant["defs"] <= stereo_max:
                 raise ValueError((model, key, extra))
             if low < high:
                 controls[key] = [low, high, kind.__name__]
+                if stereo_time:
+                    controls[key].append(stereo_max)
         if controls:
             result[model] = controls
     return result

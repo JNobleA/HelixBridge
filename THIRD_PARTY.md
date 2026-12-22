@@ -4,7 +4,10 @@ The offline numeric lookup in `helixbridge/ranges.json` uses the raw limits and
 control types from [Helix Viewer, revision 18fc8b8](https://github.com/adman234/helix-viewer/blob/18fc8b8639d095603d979e8efa942f88be1798b4/html/models.js).
 That project identifies HX Edit 3.82 as its source. The table covers selected
 numeric controls on models with no device restriction or explicit Floor support.
-It excludes controls with stereo-specific limits or display types, choice lists and unknown display types.
+Delay Time rows with a fourth value use that maximum in stereo and the second
+value in mono. Missing or ambiguous mode flags use the overlap. Other controls
+with stereo-specific limits or display types, choice lists and unknown display
+types are excluded.
 The values are file units. They do not guarantee compatibility with every firmware.
 
 To rebuild, download the pinned raw file as `models.js` and run

@@ -282,7 +282,7 @@ def resolve_range(
 
     entry = None
     if preset.catalog_exclusion(model) is None:
-        entry = catalog.find(model, parameter)
+        entry = catalog.find(model, parameter, block.get("@stereo"))
     if entry:
         low, high, kind = entry
         stale = (
@@ -631,6 +631,39 @@ def _plan_edit(
     }
 
 
+_TIME_SYNC = {
+    "Time": "TempoSync1", "TimeA": "TempoSync1", "TimeB": "TempoSync2",
+    "Left Time": "TempoSync1", "Right Time": "TempoSync2",
+    "LTime": "TempoSync1", "RTime": "TempoSync2", "Step Time": "TempoSync1",
+}
+
+
+def _sync_warnings(before: Preset, after: Preset, edits: list[Edit]) -> list[str]:
+    """Check effective values after the full batch, including snapshot overrides."""
+    warnings = []
+    for edit in edits:
+        sync = _TIME_SYNC.get(edit.parameter)
+        if not sync:
+            continue
+        dsp, block = edit.dsp, edit.block
+        old = before.tone[dsp][block]
+        new = after.tone[dsp][block]
+        old_times = before.overrides(dsp, block, edit.parameter)
+        times = after.overrides(dsp, block, edit.parameter)
+        synced = after.overrides(dsp, block, sync)
+        targets = SNAPSHOTS if edit.snapshot in (None, "all") else [edit.snapshot]
+        if any(
+            synced.get(n, new.get(sync)) is True
+            and not _same(old_times.get(n, old[edit.parameter]), times.get(n, new[edit.parameter]))
+            for n in targets
+        ):
+            warnings.append(
+                f"{edit.label}: {sync} is on. Tempo sync may override the delay time. "
+                "Turn sync off or change the note division in HX Edit."
+            )
+    return warnings
+
+
 def apply_edits(
     preset: Preset, edits: list[Edit], catalog: Catalog = Catalog()
 ) -> tuple[bytes, dict[str, Any]]:
@@ -675,6 +708,7 @@ def apply_edits(
     data = (_BOM if preset.bom else b"") + text.encode("utf-8")
 
     result = Preset.parse(data)
+    warnings.extend(_sync_warnings(preset, result, edits))
     actual = {path: after for path, _, after in _diff(preset, result)}
     if actual.keys() != planned.keys() or any(
         not _same(actual[p], planned[p]) for p in planned

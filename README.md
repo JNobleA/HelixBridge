@@ -1,4 +1,4 @@
-# HelixBridge v0.2
+# HelixBridge v0.2.1
 
 HelixBridge lets you, or an AI assistant such as Claude or Codex,
 look inside Line 6 **Helix Floor** `.hlx` preset exports and save adjusted
@@ -11,7 +11,7 @@ been tested on Helix hardware**, so back up your Helix in HX Edit before importi
 ## Set up (Windows)
 
 1. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/).
-2. On the release page, download `HelixBridge-0.2.0.zip`, not "Source code".
+2. On the release page, download `HelixBridge-0.2.1.zip`, not "Source code".
    Right-click it and choose **Extract All**. `setup.cmd` won't work from inside the zip.
 3. Move the extracted `HelixBridge` folder somewhere permanent, such as
    `C:\HelixBridge`. If you move it later, connect your assistant again.
@@ -75,6 +75,8 @@ written.
   it came from. If it shows none, you must supply `[min..max]`. To find one safely, set
   the control to each end in HX Edit, export both, and compare. See
   [Where ranges come from](#where-ranges-come-from).
+- **Delay time:** tempo sync may override a `Time` edit. Turn sync off in the
+  same batch or change the note division in HX Edit.
 - **Snapshots:** a parameter with snapshot values needs `@1`-`@8` or `@all`. Editing
   the active snapshot also updates the matching base value.
 - **Whole numbers** may be list choices such as a mic type. Decimals are always refused
@@ -83,7 +85,7 @@ written.
 
 ### Where ranges come from
 
-The bundled [numeric catalogue and source notice](THIRD_PARTY.md) cover 4,571
+The bundled [numeric catalogue and source notice](THIRD_PARTY.md) cover 4,581
 model and parameter combinations across 668 models. Verify changes in HX Edit,
 especially when using older firmware.
 
@@ -114,7 +116,9 @@ Run `setup.cmd` first, then double-click `connect.cmd` and choose:
   config location, then fully quit the app. The helper checks both the usual
   `%APPDATA%\Claude` folder and the packaged Windows app folder. If it finds
   both, select the matching path. Cancel if unsure. After restarting, verify
-  HelixBridge appears in the tools menu. The helper keeps your other entries, saves a
+  HelixBridge appears in the tools menu. **If HelixBridge doesn't appear after
+  restarting Claude Desktop, run `connect.cmd` again and choose the other folder**
+  if available. The helper keeps your other entries, saves a
   dated `.bak` copy beside the file, asks before replacing an existing HelixBridge entry,
   and won't touch a file it can't read properly. Backups contain everything the
   original did, including any keys, so delete them once you no longer need them.

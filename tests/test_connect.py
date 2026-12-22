@@ -222,6 +222,10 @@ class MenuTests(unittest.TestCase):
         desktop.assert_called_once()
         self.assertEqual([c.args[0][0] for c in run.call_args_list], ["claude", "codex"])
 
+    def test_desktop_retry_hint(self):
+        _, output, _, _ = self.menu("1", "y", "q")
+        self.assertIn("run connect.cmd again and choose the other folder", output)
+
     def test_show_target(self):
         _, out, run, _ = self.menu(target="show")
         self.assertIn("claude mcp add", out)

@@ -271,6 +271,9 @@ def connect(target: str, server: list[str]) -> None:
             print(f"Entry {status}. Restart Claude Desktop and check that HelixBridge appears in its tools.")
         else:
             print("Already set up." if status == "unchanged" else "Nothing changed.")
+        if status != "declined":
+            print("If HelixBridge doesn't appear after restarting Claude Desktop, "
+                  "run connect.cmd again and choose the other folder if available.")
     else:
         command = register_command(target, server)
         print(f"\n  {display(command)}")
