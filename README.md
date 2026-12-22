@@ -149,3 +149,7 @@ arguments and restart to disable live access.
 ```
 
 MIDI tests use mocks and never send anything.
+
+## Licence
+
+[MIT](LICENSE)
