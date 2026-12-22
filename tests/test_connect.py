@@ -202,7 +202,7 @@ class MenuTests(unittest.TestCase):
             mock.patch("helixbridge.connect.run_command") as run,
             mock.patch("helixbridge.connect.configure_desktop") as desktop,
             mock.patch("builtins.input", side_effect=[*answers, EOFError]),
-            mock.patch.dict("os.environ", {"APPDATA": "appdata"}),
+            mock.patch("helixbridge.connect.desktop_candidates", return_value=[Path("mock.json")]),
             contextlib.redirect_stdout(out),
         ):
             desktop.return_value = ("added", None)
