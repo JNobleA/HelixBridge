@@ -650,12 +650,17 @@ def apply_edits(
     warnings = preset.warnings()
     validation: list[dict[str, Any]] = []
     planned: dict[tuple[str, ...], bool | int | float] = {}
+    errors = []
     for edit in edits:
-        plan = _plan_edit(preset, edit, catalog, warnings, validation)
-        for path, value in plan.items():
-            if path in planned:
+        try:
+            plan = _plan_edit(preset, edit, catalog, warnings, validation)
+            if planned.keys() & plan.keys():
                 raise HelixError(f"{edit.label}: two edits target the same value.")
-            planned[path] = value
+            planned.update(plan)
+        except HelixError as exc:
+            errors.append(str(exc))
+    if errors:
+        raise HelixError("\n".join(errors))
 
     old = _leaves(preset.doc)
     planned = {p: v for p, v in planned.items() if not _same(old[p], v)}

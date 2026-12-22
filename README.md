@@ -83,8 +83,8 @@ written.
 
 ### Where ranges come from
 
-The bundled [numeric catalogue and source notice](THIRD_PARTY.md) cover 4,514
-model and parameter combinations across 666 models. Verify changes in HX Edit,
+The bundled [numeric catalogue and source notice](THIRD_PARTY.md) cover 4,571
+model and parameter combinations across 668 models. Verify changes in HX Edit,
 especially when using older firmware.
 
 | Source | Meaning |
@@ -110,8 +110,11 @@ To use another folder: `.\helix.cmd --root "D:\My Presets" list`.
 
 Run `setup.cmd` first, then double-click `connect.cmd` and choose:
 
-- **Claude Desktop:** quit it fully first. The helper adds HelixBridge to
-  `%APPDATA%\Claude\claude_desktop_config.json`. It keeps your other entries, saves a
+- **Claude Desktop:** use Settings > Developer > Edit Config to check the
+  config location, then fully quit the app. The helper checks both the usual
+  `%APPDATA%\Claude` folder and the packaged Windows app folder. If it finds
+  both, select the matching path. Cancel if unsure. After restarting, verify
+  HelixBridge appears in the tools menu. The helper keeps your other entries, saves a
   dated `.bak` copy beside the file, asks before replacing an existing HelixBridge entry,
   and won't touch a file it can't read properly. Backups contain everything the
   original did, including any keys, so delete them once you no longer need them.

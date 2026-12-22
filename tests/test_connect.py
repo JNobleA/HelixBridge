@@ -33,6 +33,17 @@ class DesktopTests(unittest.TestCase):
     def load(self):
         return json.loads(self.path.read_text(encoding="utf-8"))
 
+    def test_packaged_and_standard_paths_require_a_choice(self):
+        local = self.folder.parent
+        folder = local / "Packages/Claude_example/LocalCache/Roaming/Claude"
+        folder.mkdir(parents=True)
+        paths = connect.desktop_candidates({"APPDATA": str(local), "LOCALAPPDATA": str(local)})
+        self.assertEqual(paths, [self.path, folder / self.path.name])
+        with mock.patch("builtins.input", side_effect=["", "2"]), contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(connect.choose_desktop(paths))
+            self.assertEqual(connect.choose_desktop(paths), paths[1])
+        self.assertFalse(paths[1].exists())
+
     def test_standard_path(self):
         path = connect.desktop_config_path({"APPDATA": str(self.folder.parent)})
         self.assertEqual(path, self.path)

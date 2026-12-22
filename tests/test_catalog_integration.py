@@ -43,3 +43,25 @@ class CatalogIntegration(unittest.TestCase):
         self.blocks["block0"]["@model"] += "_unknown"
         with self.assertRaises(HelixError):
             self.edit(Edit("dsp0", "block0", "Mix", 0.30))
+
+    def test_five_knob_windows_regression(self):
+        self.blocks.update({
+            "block0": {"@model": "HD2_ReverbGanymede", "Mix": 0.2},
+            "block2": {"@model": "HD2_DelayCosmosEcho", "Feedback": 0.38},
+            "block3": {"@model": "HD2_DelayMultiPass", "Feedback": 0.45},
+            "block4": {"@model": "HD2_ReverbParticle", "Mix": 0.2},
+        })
+        _, report = self.edit(
+            Edit("dsp0", "block0", "Mix", 0.3),
+            Edit("dsp0", "block1", "Drive", 0.8),
+            Edit("dsp0", "block2", "Feedback", 0.42),
+            Edit("dsp0", "block3", "Feedback", 0.5),
+            Edit("dsp0", "block4", "Mix", 0.3),
+        )
+        self.assertEqual(report["total"], 5)
+
+    def test_all_invalid_edits_reported(self):
+        with self.assertRaises(HelixError) as error:
+            self.edit(Edit("dsp0", "block0", "Mix", 2), Edit("dsp0", "block1", "Drive", -1))
+        for name in ("block0.Mix", "block1.Drive"):
+            self.assertIn(name, str(error.exception))

@@ -88,6 +88,35 @@ def desktop_config_path(environ: Mapping[str, str] = os.environ) -> Path:
     return Path(appdata) / "Claude" / "claude_desktop_config.json"
 
 
+def desktop_candidates(environ: Mapping[str, str] = os.environ) -> list[Path]:
+    standard = desktop_config_path(environ)
+    candidates = [standard] if standard.parent.is_dir() else []
+    local = environ.get("LOCALAPPDATA")
+    if local:
+        packages = Path(local) / "Packages"
+        for folder in sorted(packages.glob("Claude_*/LocalCache/Roaming/Claude")):
+            path = folder / standard.name
+            if folder.is_dir() and path.resolve() not in [p.resolve() for p in candidates]:
+                candidates.append(path)
+    return candidates
+
+
+def choose_desktop(paths: list[Path]) -> Path | None:
+    if not paths:
+        raise HelixError("No Claude folder found. Open Claude Desktop first, then try again.")
+    if len(paths) == 1:
+        return paths[0]
+    print("Multiple Claude folders found. Open Claude Desktop > Settings > Developer > "
+          "Edit Config to check the path, then fully quit Claude Desktop.")
+    for i, path in enumerate(paths, 1):
+        print(f"{i}. {path}")
+    try:
+        choice = input("Select the matching path by number, or Enter to cancel: ").strip()
+    except EOFError:
+        return None
+    return dict(zip(map(str, range(1, len(paths) + 1)), paths)).get(choice)
+
+
 def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = dict(pairs)
     if len(result) != len(pairs):
@@ -226,7 +255,10 @@ def connect(target: str, server: list[str]) -> None:
     if target == "show":
         _show(server)
     elif target == "desktop":
-        path = desktop_config_path()
+        path = choose_desktop(desktop_candidates())
+        if path is None:
+            print("Nothing changed.")
+            return
         print(f"\nConfig file: {path}")
         print("Quit Claude Desktop fully first (tray icon > Quit).")
         if not _ask("Update this file?"):
@@ -236,7 +268,7 @@ def connect(target: str, server: list[str]) -> None:
         if backup:
             print(f"Backup: {backup}")
         if status in ("added", "replaced"):
-            print(f"Entry {status}. Start Claude Desktop again to use HelixBridge.")
+            print(f"Entry {status}. Restart Claude Desktop and check that HelixBridge appears in its tools.")
         else:
             print("Already set up." if status == "unchanged" else "Nothing changed.")
     else:
