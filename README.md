@@ -1,12 +1,34 @@
-# HelixBridge v0.2.1
+# HelixBridge
 
-HelixBridge lets you, or an AI assistant such as Claude or Codex,
-look inside Line 6 **Helix Floor** `.hlx` preset exports and save adjusted
-**copies**. It works on files on your PC; you move presets with HX Edit as usual.
+**Tell Claude or Codex what you want to hear.** Your AI agent reads your
+Line 6 Helix Floor preset, finds the controls that shape your sound and
+explains what it would change. You get an edited copy to try alongside the
+original.
 
-The preset editor never overwrites a preset, changes the preset name or other metadata, or adds
-blocks. This is an unofficial project, not affiliated with Line 6. It has **not
-been tested on Helix hardware**, so back up your Helix in HX Edit before importing.
+> My lead sounds muddy when I play with the band. Can you make it cut through
+> without changing my clean snapshot? Show me what you'd change and why.
+
+## From a chat to your pedal
+
+1. **Export a tone you already play.** After [setup](#set-up-windows), use
+   HX Edit to export one preset into the HelixBridge `presets` folder.
+2. **Describe the change in your usual Claude or Codex chat.** Your agent
+   can inspect the amps, effects and snapshots, check parameter limits and
+   preview the edits. If a control is shared across snapshots, ask the agent
+   to leave it alone or explain the trade-off.
+3. **Ask for a copy.** Once you're happy with the plan, ask your agent to
+   save a new `.hlx` file and show you exactly what changed.
+4. **Plug in and play.** Back up your Helix, then import the copy into a
+   spare slot in HX Edit. Compare it with the original and tell your agent
+   what you hear. Try “The lead is clearer now. Keep that, but give the
+   delay one or two more repeats.”
+
+HelixBridge edits existing controls. It doesn't listen to your guitar or
+add new effects. Your original file stays untouched. [Live snapshot switching](#optional-switch-snapshots-over-usb-midi)
+is optional and off by default.
+
+**Preview release.** This unofficial project is independent of Line 6.
+Testing on a physical Helix Floor is still pending.
 
 ## Set up (Windows)
 
