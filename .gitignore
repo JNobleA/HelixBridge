@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+# Keep personal presets out of version control.
+presets/*
+!presets/SYNTHETIC-demo.hlx

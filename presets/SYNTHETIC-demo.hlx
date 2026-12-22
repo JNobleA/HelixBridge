@@ -1,0 +1,106 @@
+{
+ "data" : {
+  "device" : 2162689,
+  "device_version" : 0,
+  "meta" : {
+   "application" : "SYNTHETIC FIXTURE - not exported from HX Edit",
+   "name" : "SYNTHETIC DEMO - DO NOT IMPORT"
+  },
+  "tone" : {
+   "controller" : {
+    "dsp0" : {
+     "block0" : {
+      "Drive" : { "@controller" : 19, "@max" : 1.0, "@min" : 0.0 }
+     },
+     "block2" : {
+      "Mix" : { "@controller" : 19, "@max" : 1.0, "@min" : 0.0 }
+     },
+     "block3" : {
+      "Mix" : { "@controller" : 2, "@max" : 0.6, "@min" : 0.1 }
+     }
+    }
+   },
+   "dsp0" : {
+    "inputA" : { "@input" : 1, "@model" : "SYNTHETIC_Input", "noiseGate" : false, "threshold" : -48.0 },
+    "block0" : {
+     "@enabled" : true, "@model" : "SYNTHETIC_Drive", "@path" : 0, "@position" : 1, "@type" : 0,
+     "Drive" : 0.30,
+     "Tone" : 0.550,
+     "Level" : 0
+    },
+    "block1" : {
+     "@cab" : "cab0", "@enabled" : true, "@model" : "SYNTHETIC_Amp", "@path" : 0, "@position" : 3, "@type" : 3,
+     "Drive" : 0.45,
+     "Bass" : 0.50,
+     "Mid" : 0.62,
+     "Treble" : 0.58,
+     "Master" : 0.80,
+     "ChVol" : 0.70
+    },
+    "cab0" : {
+     "@enabled" : true, "@model" : "SYNTHETIC_Cab",
+     "Distance" : 2.0,
+     "HighCut" : 8000.0,
+     "LowCut" : 80.0,
+     "Mic" : 3
+    },
+    "block2" : {
+     "@enabled" : false, "@model" : "SYNTHETIC_Delay", "@path" : 0, "@position" : 5, "@type" : 7,
+     "Feedback" : 0.35,
+     "Mix" : 0.10,
+     "SyncSelect1" : 6,
+     "TempoSync1" : true,
+     "Time" : 0.380
+    },
+    "block3" : {
+     "@enabled" : true, "@model" : "SYNTHETIC_Reverb", "@path" : 0, "@position" : 6, "@type" : 7,
+     "Decay" : 0.40,
+     "Mix" : 0.20,
+     "UnknownText" : "kept as-is"
+    },
+    "outputA" : { "@model" : "SYNTHETIC_Output", "@output" : 1, "gain" : 0.0, "pan" : 0.5 }
+   },
+   "dsp1" : {
+    "inputA" : { "@input" : 0, "@model" : "SYNTHETIC_Input" },
+    "outputA" : { "@model" : "SYNTHETIC_Output", "@output" : 0, "gain" : 0.0, "pan" : 0.5 }
+   },
+   "global" : { "@current_snapshot" : 0, "@model" : "@global_params", "@tempo" : 120.0 },
+   "snapshot0" : {
+    "@name" : "CLEAN", "@tempo" : 120.0, "@valid" : true,
+    "blocks" : { "dsp0" : { "block0" : true, "block1" : true, "block2" : false, "block3" : true } },
+    "controllers" : { "dsp0" : {
+     "block0" : { "Drive" : { "@fs_enabled" : false, "@value" : 0.30 } },
+     "block2" : { "Mix" : { "@fs_enabled" : false, "@value" : 0.10 } } } }
+   },
+   "snapshot1" : {
+    "@name" : "CRUNCH", "@tempo" : 120.0, "@valid" : true,
+    "blocks" : { "dsp0" : { "block0" : true, "block1" : true, "block2" : false, "block3" : true } },
+    "controllers" : { "dsp0" : {
+     "block0" : { "Drive" : { "@fs_enabled" : false, "@value" : 0.50 } },
+     "block2" : { "Mix" : { "@fs_enabled" : false, "@value" : 0.10 } } } }
+   },
+   "snapshot2" : {
+    "@name" : "LEAD", "@tempo" : 120.0, "@valid" : true,
+    "blocks" : { "dsp0" : { "block0" : true, "block1" : true, "block2" : true, "block3" : true } },
+    "controllers" : { "dsp0" : {
+     "block0" : { "Drive" : { "@fs_enabled" : false, "@value" : 0.75 } },
+     "block2" : { "Mix" : { "@fs_enabled" : false, "@value" : 0.30 } } } }
+   },
+   "snapshot3" : {
+    "@name" : "AMBIENT", "@tempo" : 120.0, "@valid" : true,
+    "blocks" : { "dsp0" : { "block0" : false, "block1" : true, "block2" : true, "block3" : true } },
+    "controllers" : { "dsp0" : {
+     "block0" : { "Drive" : { "@fs_enabled" : false, "@value" : 0.20 } },
+     "block2" : { "Mix" : { "@fs_enabled" : false, "@value" : 0.45 } } } }
+   },
+   "snapshot4" : { "@name" : "SNAPSHOT 5", "@valid" : false },
+   "snapshot5" : { "@name" : "SNAPSHOT 6", "@valid" : false },
+   "snapshot6" : { "@name" : "SNAPSHOT 7", "@valid" : false },
+   "snapshot7" : { "@name" : "SNAPSHOT 8", "@valid" : false },
+   "unknownSection" : { "note" : "unrecognised data must survive edits", "values" : [ 1, 2.50, null ] }
+  }
+ },
+ "meta" : { "original" : 0, "pbn" : 0, "premium" : 0 },
+ "schema" : "L6Preset",
+ "version" : 6
+}
