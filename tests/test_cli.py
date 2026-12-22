@@ -63,11 +63,24 @@ class CliTests(unittest.TestCase):
             self.run_cli("edit", "a.hlx", "--set", "dsp0.block0.Drive@2=0.62")
 
     def test_midi_is_dry_by_default(self):
-        with mock.patch("helixbridge.midi.WinMM") as backend:
-            code, out, _ = self.run_cli("midi", "snapshot", "2", "--device", "Mock Helix")
-        self.assertEqual(code, 0)
-        self.assertIn("DRY RUN", out)
-        backend.assert_not_called()
+        command = ("midi", "snapshot", "2", "--device", "Mock Helix")
+        for platform, names, expected in (
+            ("linux", [], "UNKNOWN"),
+            ("win32", ["Mock Helix"], "Device check: OK"),
+            ("win32", ["Other"], "NOT READY"),
+        ):
+            with (
+                self.subTest(expected=expected),
+                mock.patch("helixbridge.midi.sys.platform", platform),
+                mock.patch("helixbridge.midi.WinMM") as backend,
+            ):
+                backend.return_value.outputs.return_value = names
+                code, out, _ = self.run_cli(*command)
+                self.assertEqual(code, 0)
+                self.assertIn("DRY RUN", out)
+                self.assertIn(expected, out)
+                self.assertEqual(backend.called, platform == "win32")
+                backend.return_value.send.assert_not_called()
 
 
 if __name__ == "__main__":

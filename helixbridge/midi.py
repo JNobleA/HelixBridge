@@ -90,15 +90,40 @@ def snapshot_message(snapshot: int, channel: int = 1) -> tuple[int, int, int]:
     return (0xB0 | channel - 1, SNAPSHOT_CC, snapshot - 1)
 
 
+def output_status(device: str, backend: Any = None) -> dict[str, Any]:
+    """Check whether an output is listed, without opening it or sending anything.
+
+    "ready" is True, False, or None when the check could not be made.
+    """
+    if backend is None and sys.platform != "win32":
+        return {"ready": None, "detail": "not checked: live MIDI needs Windows"}
+    try:
+        count = (backend or WinMM()).outputs().count(device)
+    except HelixError as exc:
+        return {"ready": None, "detail": f"not checked: {exc}"}
+    if count == 1:
+        return {"ready": True, "detail": "Windows lists this output"}
+    if count:
+        return {"ready": False, "detail": f"{count} outputs share this exact name"}
+    return {
+        "ready": False,
+        "detail": "no output has this exact name; see 'helix midi list'",
+    }
+
+
 def select_snapshot(
     snapshot: int,
     device: str,
     channel: int = 1,
     *,
     send: bool = False,
+    check: bool = False,
     backend: Any = None,
 ) -> dict[str, Any]:
-    """Build the snapshot message; transmit only when send is exactly True."""
+    """Build the snapshot message; transmit only when send is exactly True.
+
+    With check, a dry run also reports whether the output is connected.
+    """
     message = snapshot_message(snapshot, channel)
     if not isinstance(device, str) or "helix" not in device.lower():
         raise HelixError("Refusing: the output name must contain 'Helix'.")
@@ -111,10 +136,13 @@ def select_snapshot(
                 "Copy the exact name from 'helix midi list'."
             )
         backend.send(matches[0], message)
-    return {
+    result = {
         "sent": send is True,
         "device": device,
         "channel": channel,
         "snapshot": snapshot,
         "message": " ".join(f"{byte:02X}" for byte in message),
     }
+    if check and send is not True:
+        result["device_status"] = output_status(device, backend)
+    return result

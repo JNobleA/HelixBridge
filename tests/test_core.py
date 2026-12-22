@@ -178,6 +178,21 @@ class EditTests(unittest.TestCase):
         _, _, report = self.apply(Edit("dsp0", "block3", "Mix", 0.4))
         self.assertTrue(any("controller" in w for w in report["warnings"]))
 
+    def test_warns_when_an_edit_affects_every_snapshot(self):
+        _, _, report = self.apply(Edit("dsp0", "block0", "Tone", 0.6, min=0, max=1))
+        self.assertTrue(any("every snapshot" in w for w in report["warnings"]))
+        _, _, report = self.apply(Edit("dsp0", "block0", "Drive", 0.62, 2))
+        self.assertEqual(report["warnings"], [])
+
+        def only_one(doc):
+            for number in range(1, 8):
+                doc["data"]["tone"][f"snapshot{number}"]["@valid"] = False
+
+        _, _, report = self.apply(
+            Edit("dsp0", "block0", "Tone", 0.6, min=0, max=1), preset=variant(only_one)
+        )
+        self.assertEqual(report["warnings"], [])
+
     def test_types(self):
         self.refuse(Edit("dsp0", "block2", "TempoSync1", 0), "true or false")
         self.refuse(Edit("dsp0", "block2", "TempoSync1", False, min=0, max=1), "ranges")

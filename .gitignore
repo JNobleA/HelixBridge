@@ -3,3 +3,6 @@ __pycache__/
 # Keep personal presets out of version control.
 presets/*
 !presets/SYNTHETIC-demo.hlx
+setup-tests.log
+
+.venv-backup-*/

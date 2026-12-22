@@ -40,6 +40,22 @@ class ServerTests(unittest.TestCase):
             with self.assertRaises(HelixError):
                 self.server.save_edited_copy("a.hlx", "../b.hlx", [spec])
 
+    def test_reports_ranges(self):
+        spec = self.server.EditSpec(
+            dsp="dsp0", block="block0", parameter="Drive", value=0.6, snapshot=2
+        )
+        with mock.patch.object(self.server, "library", Library(self.root)):
+            block = self.server.inspect_preset("a.hlx", "dsp0.block0")["blocks"][0]
+            report = self.server.preview_edits("a.hlx", [spec])
+        expected = {
+            "min": 0.0, "max": 1.0, "type": None, "sources": {"controller": [0.0, 1.0]},
+        }  # fmt: skip
+        self.assertEqual(block["parameters"]["Drive"]["range"], expected)
+        self.assertEqual(report["validation"][0]["range"], expected)
+        self.assertEqual(report["changes"][0]["snapshot"], 2)
+        for word in ("range_conflict", "validation", "never widen"):
+            self.assertIn(word, self.server.mcp.instructions)
+
     def test_spec_is_strict(self):
         from pydantic import ValidationError
 
@@ -78,7 +94,11 @@ class LiveToolsTests(unittest.IsolatedAsyncioTestCase):
         server = FastMCP("test")
         with mock.patch("helixbridge.midi.WinMM") as backend:
             enable_live(server, "Helix USB", 2)
-            await server.call_tool("switch_snapshot", {"snapshot": 3})
+            backend.assert_not_called()  # starting the server never touches MIDI
+            with mock.patch("helixbridge.midi.output_status") as status:
+                status.return_value = {"ready": True, "detail": "mock"}
+                await server.call_tool("switch_snapshot", {"snapshot": 3})
+                status.assert_called_once_with("Helix USB", None)
             backend.assert_not_called()
             backend.return_value.outputs.return_value = ["Other", "Helix USB"]
             await server.call_tool("switch_snapshot", {"snapshot": 3, "send": True})

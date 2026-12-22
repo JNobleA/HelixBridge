@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .connect import TARGETS, main as connect
 from .core import DEFAULT_ROOT, Edit, HelixError, Library
 from .midi import WinMM, select_snapshot
 
@@ -52,8 +53,14 @@ def parse_set(text: str, allow_decimal: bool = False) -> Edit:
     )
 
 
+def _range_text(known: dict[str, Any]) -> str:
+    kind = f" {known['type']}" if known["type"] else ""
+    return f"[{known['min']}..{known['max']}]{kind} from {'+'.join(known['sources'])}"
+
+
 def _print_inspection(data: dict[str, Any]) -> None:
     print(f"{data['file']}: {data['preset_name']!r}  device={data['device']}")
+    print(f"Reviewed range catalog: {data['range_catalog']}")
     print(f"Active snapshot: {data['current_snapshot']}")
     for snap in data["snapshots"]:
         note = "" if snap["valid"] is not False else " (not valid/unused)"
@@ -64,9 +71,8 @@ def _print_inspection(data: dict[str, Any]) -> None:
         print(f"\n{block['location']}  model={block['model']!r}{state}")
         for key, info in block["parameters"].items():
             line = f"  {key} = {json.dumps(info['value'])}"
-            if "file_range" in info:
-                low, high = info["file_range"]
-                line += f"  range[{low}..{high}]"
+            if info.get("range"):
+                line += f"  range {_range_text(info['range'])}"
             if "snapshots" in info:
                 line += "  snapshots " + " ".join(
                     f"{n}:{json.dumps(v)}" for n, v in info["snapshots"].items()
@@ -74,15 +80,32 @@ def _print_inspection(data: dict[str, Any]) -> None:
             elif "controller" in info:
                 line += f"  controller={info['controller'].get('@controller')!r}"
             print(line)
+            if "range_conflict" in info:
+                print(f"    Not editable: {info['range_conflict']}")
+
+
+def _snapshot_name(change: dict[str, Any], side: str) -> str:
+    index = change.get(side)
+    if type(index) is int and 0 <= index <= 7:
+        return f"Snapshot {index + 1}"
+    return "unknown"
 
 
 def _print_changes(data: dict[str, Any]) -> None:
     for change in data["changes"]:
         before = json.dumps(change["before"]) if "before" in change else "(absent)"
         after = json.dumps(change["after"]) if "after" in change else "(absent)"
-        print(f"  {change['path']}: {before} -> {after}")
+        where = f"[Snapshot {change['snapshot']}] " if "snapshot" in change else ""
+        note = ""
+        if change["path"] == "data.tone.global.@current_snapshot":
+            sides = (_snapshot_name(change, side) for side in ("before", "after"))
+            note = f" ({' -> '.join(sides)})"
+        print(f"  {where}{change['path']}: {before} -> {after}{note}")
     more = " (list truncated)" if data["truncated"] else ""
     print(f"{data['total']} difference(s){more}")
+    for item in data.get("validation", []):
+        if item["range"]:
+            print(f"  Checked {item['edit']}: {_range_text(item['range'])}")
 
 
 def doctor(library: Library) -> int:
@@ -113,6 +136,8 @@ def doctor(library: Library) -> int:
         report("OK", "Synthetic demo preset parses")
     except HelixError as exc:
         report("WARN", f"Synthetic demo preset: {exc}")
+    level = "FAIL" if library.catalog.error else "OK" if library.catalog.present else "WARN"
+    report(level, f"Reviewed range catalog {library.catalog.describe()}")
     if sys.platform == "win32":
         try:
             names = WinMM().outputs()
@@ -137,7 +162,12 @@ def build_parser() -> argparse.ArgumentParser:
     server.add_argument("--live-device", help="enable live snapshot selection for this exact Helix MIDI output")
     server.add_argument("--channel", type=int, choices=range(1, 17), default=1)
 
-    command = commands.add_parser("inspect", help="show blocks and parameters")
+    command = commands.add_parser("connect", help="set up an AI assistant")
+    command.add_argument(
+        "target", nargs="?", choices=TARGETS, help="omit to choose from a menu"
+    )
+
+    command = commands.add_parser("inspect",help="show blocks and parameters")
     command.add_argument("file")
     command.add_argument("--block", help="for example dsp0.block1")
     command.add_argument("--json", action="store_true")
@@ -155,9 +185,14 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         required=True,
         metavar="EDIT",
-        help="dsp.block.Param[@snapshot|@all]=value[min..max]; repeatable",
+        help="dsp.block.Param[@snapshot|@all]=value[min..max]; repeatable. "
+        "[min..max] is only needed when inspect shows no range, and can't widen one",
     )
-    command.add_argument("--allow-decimal", action="store_true")
+    command.add_argument(
+        "--allow-decimal",
+        action="store_true",
+        help="allow decimals for whole numbers of unknown type (never for int)",
+    )
     command.add_argument("--json", action="store_true")
     target = command.add_mutually_exclusive_group(required=True)
     target.add_argument("--out", help="new file name inside the presets folder")
@@ -182,16 +217,24 @@ def _run(args: argparse.Namespace) -> int:
             raise HelixError(f"mcp SDK unavailable ({exc}). Run setup.cmd.") from exc
         serve(args.live_device, args.channel)
         return 0
+    if args.command == "connect":
+        return connect(args.target)
     if args.command == "midi":
         if args.action == "list":
             print("\n".join(WinMM().outputs()) or "No MIDI outputs found.")
             return 0
-        result = select_snapshot(args.number, args.device, args.channel, send=args.send)
+        result = select_snapshot(
+            args.number, args.device, args.channel, send=args.send, check=True
+        )
         status = "SENT" if result["sent"] else "DRY RUN (add --send to transmit)"
         print(
             f"{status}: snapshot {result['snapshot']} -> {result['device']!r}, "
             f"channel {result['channel']}, bytes {result['message']}"
         )
+        if "device_status" in result:
+            state = {True: "OK", False: "NOT READY", None: "UNKNOWN"}
+            found = result["device_status"]
+            print(f"Device check: {state[found['ready']]} ({found['detail']})")
         return 0
 
     library = Library(args.root)

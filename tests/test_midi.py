@@ -2,7 +2,7 @@ import unittest
 from unittest import mock
 
 from helixbridge.core import HelixError
-from helixbridge.midi import WinMM, select_snapshot, snapshot_message
+from helixbridge.midi import WinMM, output_status, select_snapshot, snapshot_message
 
 NAME = "Mock Helix"
 
@@ -43,6 +43,32 @@ class MidiTests(unittest.TestCase):
         self.assertFalse(result["sent"])
         self.assertEqual(result["message"], "B0 45 02")
         self.assertEqual(backend.mock_calls, [])
+
+    def test_checked_dry_run_reads_names_without_transmitting(self):
+        for names, ready in (((NAME,), True), (("Other",), False), ((NAME, NAME), False)):
+            dll = fake_dll(names)
+            with self.subTest(names=names):
+                result = select_snapshot(3, NAME, check=True, backend=WinMM(dll))
+                self.assertFalse(result["sent"])
+                self.assertIs(result["device_status"]["ready"], ready)
+                dll.midiOutOpen.assert_not_called()
+                dll.midiOutShortMsg.assert_not_called()
+
+    def test_check_failure_does_not_break_the_preview(self):
+        backend = mock.MagicMock()
+        backend.outputs.side_effect = HelixError("driver problem")
+        status = select_snapshot(3, NAME, check=True, backend=backend)["device_status"]
+        self.assertIsNone(status["ready"])
+        self.assertIn("driver problem", status["detail"])
+
+    def test_check_is_skipped_off_windows(self):
+        with (
+            mock.patch("helixbridge.midi.sys.platform", "linux"),
+            mock.patch("helixbridge.midi.WinMM") as backend,
+        ):
+            status = output_status(NAME)
+        self.assertIsNone(status["ready"])
+        backend.assert_not_called()
 
     def test_send_packs_message_and_closes(self):
         dll = fake_dll(("Other", NAME))

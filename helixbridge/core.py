@@ -11,9 +11,12 @@ import json
 import math
 import re
 from dataclasses import dataclass
+from functools import cached_property
 from json.decoder import scanstring
 from pathlib import Path
 from typing import Any, Iterable
+
+from .ranges import Catalog, load_catalog
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent / "presets"
 HELIX_FLOOR_DEVICE_ID = 2162689
@@ -29,7 +32,8 @@ TONE = ("data", "tone")
 _MISSING = object()
 _BOM = b"\xef\xbb\xbf"
 _WS = re.compile(r"[ \t\r\n]*")
-_BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
+_SNAPSHOT_KEY = re.compile(r"snapshot([0-7])")
+_BAD_CHARS =re.compile(r'[<>:"|?*\x00-\x1f]')
 _RESERVED = re.compile(r"(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(COM|LPT)[0-9¹²³])", re.I)
 
 
@@ -225,10 +229,122 @@ class Preset:
             return (min(low, high), max(low, high))
         return None
 
+    def catalog_exclusion(self, model: Any = None) -> str | None:
+        """Why the reviewed catalog must not be applied here, or None if it may."""
+        if _get(self.doc, "data", "device") != HELIX_FLOOR_DEVICE_ID:
+            return "the preset is not from a Helix Floor"
+        application = _get(self.doc, "data", "meta", "application")
+        for text in (application, model):
+            if isinstance(text, str) and text.upper().startswith("SYNTHETIC"):
+                return "the data is synthetic"
+        return None
 
-def inspect(preset: Preset, block_filter: str | None = None) -> dict[str, Any]:
+
+# ---------------------------------------------------------------- ranges
+
+_SOURCE_NAMES = {
+    "catalog": "reviewed catalog range",
+    "controller": "range stored in the file",
+    "user": "supplied range",
+}
+
+
+def _plausible(value: Any, low: Any, high: Any, kind: str) -> bool:
+    """Could a stored value come from this range? Allows 32-bit float rounding."""
+    if low <= value <= high:
+        return True
+    if kind == "int":
+        return False
+    try:
+        return any(math.isclose(value, end, rel_tol=1e-6) for end in (low, high))
+    except OverflowError:
+        return False
+
+
+def resolve_range(
+    preset: Preset,
+    catalog: Catalog,
+    where: tuple[str, str, str],
+    label: str,
+    warnings: list[str],
+    user: tuple[Any, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Intersect the catalog, controller and user ranges for one parameter.
+
+    Returns None when no source knows a range. Raises HelixError when sources
+    contradict each other or the values already in the file.
+    """
+    dsp, block_name, parameter = where
+    block = preset.tone[dsp][block_name]
+    model, base = block.get("@model"), block[parameter]
+    sources: dict[str, list[Any]] = {}
+    kind = None
+
+    entry = None
+    if preset.catalog_exclusion(model) is None:
+        entry = catalog.find(model, parameter)
+    if entry:
+        low, high, kind = entry
+        stale = (
+            f"The catalog entry for {model} may be stale or wrong for this preset, "
+            "so the edit is refused."
+        )
+        if not _is_num(base):
+            raise HelixError(
+                f"{label}: the reviewed catalog lists a number, but the file stores "
+                f"{json.dumps(base)}. {stale}"
+            )
+        for value in (base, *preset.overrides(*where).values()):
+            if not _is_num(value):
+                continue
+            if kind == "int" and value != int(value):
+                raise HelixError(
+                    f"{label}: the reviewed catalog lists whole numbers, but the file "
+                    f"stores {value}. {stale}"
+                )
+            if not _plausible(value, low, high, kind):
+                raise HelixError(
+                    f"{label}: the file stores {value}, outside the reviewed catalog "
+                    f"range [{low}, {high}]. {stale}"
+                )
+        sources["catalog"] = [low, high]
+
+    stored = preset.file_range(*where)
+    if stored:
+        sources["controller"] = list(stored)
+        if entry and not all(_plausible(end, low, high, kind) for end in stored):
+            warnings.append(
+                f"{label}: the controller range [{stored[0]}, {stored[1]}] extends "
+                f"beyond the reviewed catalog range [{low}, {high}]; only the overlap "
+                "is allowed."
+            )
+    if user:
+        sources["user"] = list(user)
+    if not sources:
+        return None
+
+    bottom = max(ends[0] for ends in sources.values())
+    top = min(ends[1] for ends in sources.values())
+    if bottom > top:
+        listed = "; ".join(
+            f"{_SOURCE_NAMES[name]} [{ends[0]}, {ends[1]}]"
+            for name, ends in sources.items()
+        )
+        raise HelixError(f"{label}: conflicting ranges with no overlap: {listed}.")
+    return {"min": bottom, "max": top, "type": kind, "sources": sources}
+
+
+def inspect(
+    preset: Preset, block_filter: str | None = None, catalog: Catalog = Catalog()
+) -> dict[str, Any]:
     """Describe a preset. block_filter is 'dsp0.block1' style."""
     warnings = preset.warnings()
+    exclusion = preset.catalog_exclusion()
+    if catalog.error and not exclusion:
+        warnings.append(
+            f"ranges.json is invalid, so it is ignored here and edits are refused: "
+            f"{catalog.error}."
+        )
     blocks = []
     for dsp in DSPS:
         for name, block in (preset.tone.get(dsp) or {}).items():
@@ -252,6 +368,19 @@ def inspect(preset: Preset, block_filter: str | None = None) -> dict[str, Any]:
                 file_range = preset.file_range(dsp, name, key)
                 if file_range:
                     info["file_range"] = list(file_range)
+                if info["type"] != "unsupported":
+                    try:
+                        resolved = resolve_range(
+                            preset,
+                            catalog,
+                            (dsp, name, key),
+                            f"{dsp}.{name}.{key}",
+                            warnings,
+                        )
+                        if info["type"] == "number":
+                            info["range"] = resolved  # null means unknown
+                    except HelixError as exc:
+                        info["range_conflict"] = str(exc)
                 controller = preset.controller(dsp, name, key)
                 if controller:
                     info["controller"] = controller
@@ -285,6 +414,7 @@ def inspect(preset: Preset, block_filter: str | None = None) -> dict[str, Any]:
         "preset_name": _get(preset.doc, "data", "meta", "name"),
         "device": _get(preset.doc, "data", "device"),
         "device_version": _get(preset.doc, "data", "device_version"),
+        "range_catalog": f"not used: {exclusion}" if exclusion else catalog.describe(),
         "current_snapshot": preset.current_snapshot,
         "snapshots": snapshots,
         "blocks": blocks,
@@ -306,6 +436,10 @@ def compare(a: Preset, b: Preset) -> dict[str, Any]:
     differences = _diff(a, b)
     for path, before, after in differences[:MAX_DIFFS]:
         item: dict[str, Any] = {"path": _path(path), "kind": "changed"}
+        # Paths keep the file's zero-based names; this is the number on the Helix.
+        section = _SNAPSHOT_KEY.fullmatch(path[2]) if path[:2] == TONE and path[2:] else None
+        if section:
+            item["snapshot"] = int(section[1]) + 1
         if before is _MISSING:
             item["kind"] = "added"
         else:
@@ -351,40 +485,56 @@ def _finite(value: Any, what: str) -> None:
         raise HelixError(f"{what} must be a finite number.")
 
 
-def _check_bounds(preset: Preset, edit: Edit, base: Any) -> None:
+def _check_bounds(
+    preset: Preset, edit: Edit, base: Any, catalog: Catalog, warnings: list[str]
+) -> dict[str, Any]:
     _finite(edit.value, f"{edit.label}: value")
     if (edit.min is None) != (edit.max is None):
         raise HelixError(f"{edit.label}: give both min and max, or neither.")
-    ranges = []
-    known = preset.file_range(edit.dsp, edit.block, edit.parameter)
-    if known:
-        ranges.append(("range stored in the file", *known))
+    user = None
     if edit.min is not None:
         _finite(edit.min, f"{edit.label}: min")
         _finite(edit.max, f"{edit.label}: max")
         if edit.min > edit.max:
             raise HelixError(f"{edit.label}: min is greater than max.")
-        if not known and not edit.min <= base <= edit.max:
-            raise HelixError(
-                f"{edit.label}: the supplied range excludes the current value "
-                f"{base}, so it is probably wrong."
-            )
-        ranges.append(("supplied range", edit.min, edit.max))
-    if not ranges:
+        user = (edit.min, edit.max)
+    where = (edit.dsp, edit.block, edit.parameter)
+    resolved = resolve_range(preset, catalog, where, edit.label, warnings, user)
+    if resolved is None:
+        model = preset.tone[edit.dsp][edit.block].get("@model")
+        exclusion = preset.catalog_exclusion(model)
+        if exclusion:
+            reason = f"the reviewed catalog is not used because {exclusion}"
+        elif not catalog.present:
+            reason = "no reviewed catalog is installed"
+        else:
+            reason = f"the reviewed catalog has no entry for it under model {model!r}"
         raise HelixError(
-            f"{edit.label}: this file stores no range for the parameter "
+            f"{edit.label}: this file stores no range for the parameter, and {reason} "
             f"(current raw value {base}). Supply min and max in raw file units "
-            "that you have verified; do not guess."
+            "that you have verified; do not guess. To find them, set the control to "
+            "each end in HX Edit, export both presets and compare them."
         )
-    for what, low, high in ranges:
+    if list(resolved["sources"]) == ["user"] and not edit.min <= base <= edit.max:
+        raise HelixError(
+            f"{edit.label}: the supplied range excludes the current value "
+            f"{base}, so it is probably wrong."
+        )
+    for source, (low, high) in resolved["sources"].items():
         if not low <= edit.value <= high:
             raise HelixError(
-                f"{edit.label}: {edit.value} is outside the {what} [{low}, {high}]."
+                f"{edit.label}: {edit.value} is outside the "
+                f"{_SOURCE_NAMES[source]} [{low}, {high}]."
             )
+    return resolved
 
 
 def _plan_edit(
-    preset: Preset, edit: Edit, warnings: list[str]
+    preset: Preset,
+    edit: Edit,
+    catalog: Catalog,
+    warnings: list[str],
+    validation: list[dict[str, Any]],
 ) -> dict[tuple[str, ...], bool | int | float]:
     if edit.dsp not in DSPS:
         raise HelixError(f"{edit.label}: dsp must be dsp0 or dsp1.")
@@ -417,6 +567,16 @@ def _plan_edit(
             warnings.append(
                 f"{edit.label}: assigned to a controller, which can override this value."
             )
+        valid = [
+            n
+            for n in SNAPSHOTS
+            if _get(preset.tone, f"snapshot{n - 1}", "@valid") is True
+        ]
+        if len(valid) > 1:
+            warnings.append(
+                f"{edit.label}: not stored per snapshot, so this changes the sound "
+                "in every snapshot that uses this block."
+            )
     elif edit.snapshot == "all":
         old = {base_path: base} | {paths[n]: v for n, v in overrides.items()}
     elif _is_num(edit.snapshot) and edit.snapshot in SNAPSHOTS:
@@ -440,6 +600,8 @@ def _plan_edit(
             raise HelixError(f"{edit.label}: ranges do not apply to true/false.")
         if not all(isinstance(v, bool) for v in old.values()):
             raise HelixError(f"{edit.label}: inconsistent value types in the file.")
+        resolve_range(preset, catalog, where, edit.label, warnings)  # type conflicts
+        validation.append({"edit": edit.label, "type": "bool", "range": None})
         return dict.fromkeys(old, edit.value)
 
     if not _is_num(base) or not all(_is_num(v) for v in old.values()):
@@ -447,11 +609,17 @@ def _plan_edit(
     current = base
     if edit.snapshot not in (None, "all"):
         current = overrides[int(edit.snapshot)]
-    _check_bounds(preset, edit, current)
+    resolved = _check_bounds(preset, edit, current, catalog, warnings)
+    validation.append({"edit": edit.label, "type": "number", "range": resolved})
     value = edit.value
     integral = value == int(value)
     evidence = [base, *overrides.values(), *(preset.file_range(*where) or ())]
-    if not integral and not edit.allow_decimal:
+    if not integral and resolved["type"] == "int":
+        raise HelixError(
+            f"{edit.label}: the reviewed catalog lists this as a whole-number "
+            f"parameter, so {value} is refused even if decimals are allowed."
+        )
+    if not integral and resolved["type"] is None and not edit.allow_decimal:
         if not any(isinstance(v, float) for v in evidence):
             raise HelixError(
                 f"{edit.label}: stored as a whole number, so it may be a list "
@@ -463,16 +631,28 @@ def _plan_edit(
     }
 
 
-def apply_edits(preset: Preset, edits: list[Edit]) -> tuple[bytes, dict[str, Any]]:
-    """Validate all edits, then return the new file content and a report."""
+def apply_edits(
+    preset: Preset, edits: list[Edit], catalog: Catalog = Catalog()
+) -> tuple[bytes, dict[str, Any]]:
+    """Validate all edits, then return the new file content and a report.
+
+    Library passes the installed catalog; the default is an empty one.
+    """
     if not edits:
         raise HelixError("No edits given.")
     if len(edits) > MAX_EDITS:
         raise HelixError(f"Too many edits (limit {MAX_EDITS}).")
+    if catalog.error and preset.catalog_exclusion() is None:
+        raise HelixError(
+            f"ranges.json is invalid, so edits are refused: {catalog.error}. "
+            "Restore the file from the release, or remove it to supply ranges yourself."
+        )
     warnings = preset.warnings()
+    validation: list[dict[str, Any]] = []
     planned: dict[tuple[str, ...], bool | int | float] = {}
     for edit in edits:
-        for path, value in _plan_edit(preset, edit, warnings).items():
+        plan = _plan_edit(preset, edit, catalog, warnings, validation)
+        for path, value in plan.items():
             if path in planned:
                 raise HelixError(f"{edit.label}: two edits target the same value.")
             planned[path] = value
@@ -495,7 +675,11 @@ def apply_edits(preset: Preset, edits: list[Edit]) -> tuple[bytes, dict[str, Any
         not _same(actual[p], planned[p]) for p in planned
     ):
         raise HelixError("Internal check failed: unexpected changes. Nothing written.")
-    return data, {**compare(preset, result), "warnings": warnings}
+    return data, {
+        **compare(preset, result),
+        "validation": validation,
+        "warnings": warnings,
+    }
 
 
 # ---------------------------------------------------------------- files
@@ -504,8 +688,17 @@ def apply_edits(preset: Preset, edits: list[Edit]) -> tuple[bytes, dict[str, Any
 class Library:
     """All file access, confined to one directory."""
 
-    def __init__(self, root: Path | str = DEFAULT_ROOT) -> None:
+    def __init__(
+        self, root: Path | str = DEFAULT_ROOT, catalog: Catalog | None = None
+    ) -> None:
         self.root = Path(root).resolve()
+        if catalog is not None:
+            self.catalog = catalog
+
+    @cached_property
+    def catalog(self) -> Catalog:
+        """The installed ranges.json, read once on first use."""
+        return load_catalog()
 
     def resolve(self, name: str) -> Path:
         if not isinstance(name, str) or not name:
@@ -554,20 +747,20 @@ class Library:
         return Preset.parse(data)
 
     def inspect(self, name: str, block: str | None = None) -> dict[str, Any]:
-        return {"file": name, **inspect(self.load(name), block)}
+        return {"file": name, **inspect(self.load(name), block, self.catalog)}
 
     def compare(self, before: str, after: str) -> dict[str, Any]:
         return compare(self.load(before), self.load(after))
 
     def preview(self, source: str, edits: list[Edit]) -> dict[str, Any]:
-        _, report = apply_edits(self.load(source), edits)
+        _, report = apply_edits(self.load(source), edits, self.catalog)
         return {"written": False, **report}
 
     def save_copy(self, source: str, output: str, edits: list[Edit]) -> dict[str, Any]:
         target = self.resolve(output)
         if not target.parent.is_dir():
             raise HelixError("The output folder does not exist.")
-        data, report = apply_edits(self.load(source), edits)
+        data, report = apply_edits(self.load(source), edits, self.catalog)
         try:
             handle = target.open("xb")  # atomic refusal to overwrite
         except FileExistsError as exc:
